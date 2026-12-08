@@ -1,20 +1,37 @@
 use crate::domain::InstanceId;
 use crate::infrastructure::plugin::BackboneShell;
-use crate::infrastructure::proto::Reply;
+use crate::infrastructure::proto::{ProtoReceivers, Reply, Request, reply};
+use crate::infrastructure::ui::app::handlers::process_request;
 use crate::infrastructure::ui::{AppCallback, AppInstance, AppPage, InstanceRef};
-use anyhow::bail;
+use anyhow::{Context, bail};
 use reaper_high::Reaper;
 use reaper_medium::{Hwnd, MessageBoxResult, MessageBoxType};
+use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::thread;
 use std::time::{Duration, Instant};
 use swell_ui::Window;
+use tempfile::TempDir;
+use tokio::net::UnixStream;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tokio_util::codec::{FramedRead, FramedWrite};
 use tracing::info;
+use url::Url;
 
 #[derive(Debug)]
 pub struct SeparateProcessAppInstance {
     instance_id: InstanceId,
+    transport_kind: SeparateProcessTransportKind,
     running_state: Option<SeparateProcessAppRunningState>,
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum SeparateProcessTransportKind {
+    /// gRPC Remote Procedure Calls.
+    Grpc,
+    /// Unix Domain Socket.
+    Uds,
 }
 
 #[derive(Debug)]
@@ -22,7 +39,132 @@ struct SeparateProcessAppRunningState {
     process: std::process::Child,
     is_visible: bool,
     has_focus: bool,
+    transport: SeparateProcessTransport,
 }
+
+#[derive(Debug)]
+pub enum SeparateProcessTransport {
+    /// gRPC service is served globally across all app instances, so no need to
+    /// create another transport.
+    Grpc,
+    Uds(UdsTransport),
+}
+
+#[derive(Debug)]
+pub struct UdsTransport {
+    _socket_dir: TempDir,
+    socket_path: PathBuf,
+    direct_msg_sender: mpsc::Sender<Reply>,
+    event_subscription_join_handle: JoinHandle<anyhow::Result<()>>,
+}
+
+impl UdsTransport {
+    pub fn start(instance_id: InstanceId) -> anyhow::Result<Self> {
+        let socket_dir = tempfile::tempdir_in("/tmp")?;
+        let socket_path = socket_dir.path().join("ipc.sock");
+        // We need to create a std listener first because we are not yet running in a tokio runtime
+        let unix_listener = std::os::unix::net::UnixListener::bind(&socket_path)?;
+        unix_listener.set_nonblocking(true)?;
+        let (direct_msg_sender, direct_msg_receiver) = mpsc::channel::<Reply>(256);
+        let proto_hub = BackboneShell::get().proto_hub().clone();
+        let join_handle = BackboneShell::get().spawn_in_async_runtime(async move {
+            // Now that we are in a tokio runtime, we can convert the std listener to a tokio one
+            let unix_listener = tokio::net::UnixListener::from_std(unix_listener)?;
+            let (unix_stream, _addr) = unix_listener
+                .accept()
+                .await
+                .context("failed to accept socket")?;
+            let proto_receivers = proto_hub.senders().subscribe_to_all();
+            run_uds_connection(
+                unix_stream,
+                proto_receivers,
+                direct_msg_receiver,
+                instance_id,
+            )
+            .await?;
+            Ok::<(), anyhow::Error>(())
+        });
+        let transport = Self {
+            _socket_dir: socket_dir,
+            socket_path,
+            direct_msg_sender,
+            event_subscription_join_handle: join_handle,
+        };
+        Ok(transport)
+    }
+}
+
+async fn run_uds_connection(
+    socket: UnixStream,
+    event_receivers: ProtoReceivers,
+    mut direct_msg_receiver: mpsc::Receiver<Reply>,
+    instance_id: InstanceId,
+) -> anyhow::Result<()> {
+    use bytes::Bytes;
+    use futures::{SinkExt, StreamExt};
+    use prost::Message;
+    use tokio_util::codec::LengthDelimitedCodec;
+
+    // Get reader and writer for reading from and writing into socket
+    let (read_half, write_half) = socket.into_split();
+    let codec = LengthDelimitedCodec::builder()
+        .max_frame_length(64 * 1024 * 1024)
+        .new_codec();
+    let mut reader = FramedRead::new(read_half, codec.clone());
+    let mut writer = FramedWrite::new(write_half, codec);
+
+    // Keep processing incoming messages
+    let receive = async {
+        while let Some(result) = reader.next().await {
+            let request = Request::decode(result?)?;
+            if let Err(error) = process_request(request) {
+                tracing::error!(msg = "error while processing request", %error);
+            }
+        }
+        Ok::<(), anyhow::Error>(())
+    };
+
+    // Keep sending outgoing messages
+    let mut events = event_receivers.get_stream_for_instance(instance_id);
+    let send = async {
+        loop {
+            let response = tokio::select! {
+                // Global events
+                result = events.next() => {
+                    match result {
+                        Some(Ok(event_reply)) => {
+                            Reply {
+                                value: Some(reply::Value::EventReply(event_reply)),
+                            }
+                        },
+                        Some(Err(error)) => {
+                            tracing::warn!("{error}");
+                            continue;
+                        }
+                        None => break,
+                    }
+                }
+                // Direct messages
+                result = direct_msg_receiver.recv() => {
+                    match result {
+                        Some(reply) => reply,
+                        None => break,
+                    }
+                }
+            };
+
+            writer.send(Bytes::from(response.encode_to_vec())).await?;
+        }
+
+        Ok::<(), anyhow::Error>(())
+    };
+    // Handle both directions concurrently
+    tokio::select! {
+        result = receive => result,
+        result = send => result,
+    }
+}
+
 impl Drop for SeparateProcessAppInstance {
     fn drop(&mut self) {
         let _ = self.stop();
@@ -30,9 +172,10 @@ impl Drop for SeparateProcessAppInstance {
 }
 
 impl SeparateProcessAppInstance {
-    pub fn new(instance_id: InstanceId) -> Self {
+    pub fn new(instance_id: InstanceId, transport_kind: SeparateProcessTransportKind) -> Self {
         Self {
             instance_id,
+            transport_kind,
             running_state: None,
         }
     }
@@ -56,18 +199,20 @@ impl AppInstance for SeparateProcessAppInstance {
         owning_window: Window,
         location: Option<AppPage>,
     ) -> anyhow::Result<()> {
-        let backbone_shell = BackboneShell::get();
-        if !backbone_shell.server_is_running() {
-            let msg = "On this system, the Helgobox App (the fancy user interface for Playtime and ReaLearn Projection) only works while the Helgobox server is active. If you press OK, the server will start automatically and remain enabled in the future.\n\nYou can disable it at any time in the Helgobox Plug-In by choosing Menu → Server → Disable and stop.";
-            let result = Reaper::get().medium_reaper().show_message_box(
-                msg,
-                "Helgobox",
-                MessageBoxType::OkayCancel,
-            );
-            if result == MessageBoxResult::Cancel {
-                return Ok(());
+        if self.transport_kind == SeparateProcessTransportKind::Grpc {
+            let backbone_shell = BackboneShell::get();
+            if !backbone_shell.server_is_running() {
+                let msg = "On this system, the Helgobox App (the fancy user interface for Playtime and ReaLearn Projection) only works while the Helgobox server is active. If you press OK, the server will start automatically and remain enabled in the future.\n\nYou can disable it at any time in the Helgobox Plug-In by choosing Menu → Server → Disable and stop.";
+                let result = Reaper::get().medium_reaper().show_message_box(
+                    msg,
+                    "Helgobox",
+                    MessageBoxType::OkayCancel,
+                );
+                if result == MessageBoxResult::Cancel {
+                    return Ok(());
+                }
+                backbone_shell.start_server_persistently()?;
             }
-            backbone_shell.start_server_persistently()?;
         }
         // App already running. Just need to show the window.
         if let Some(s) = &mut self.running_state {
@@ -89,13 +234,22 @@ impl AppInstance for SeparateProcessAppInstance {
         };
         // Build command
         let app_base_dir = BackboneShell::app_binary_base_dir_path();
-        let server_grpc_port = BackboneShell::get().config().server_grpc_port();
         let mut command = std::process::Command::new(app_base_dir.join(program));
-        command
-            .arg("--connection")
-            .arg(format!("grpc://localhost:{server_grpc_port}"))
-            .arg("--mode")
-            .arg("guest");
+        let server_grpc_port = BackboneShell::get().config().server_grpc_port();
+        command.arg("--mode").arg("guest");
+        command.arg("--connection");
+        let transport = match self.transport_kind {
+            SeparateProcessTransportKind::Grpc => {
+                command.arg(format!("grpc://localhost:{server_grpc_port}"));
+                SeparateProcessTransport::Grpc
+            }
+            SeparateProcessTransportKind::Uds => {
+                let uds_transport = UdsTransport::start(self.instance_id)?;
+                let socket_url = build_socket_url(&uds_transport.socket_path, self.instance_id)?;
+                command.arg(socket_url.as_str());
+                SeparateProcessTransport::Uds(uds_transport)
+            }
+        };
         #[cfg(target_os = "macos")]
         {
             // macOS doesn't support ownership relationship with an out-of-process window.
@@ -126,6 +280,7 @@ impl AppInstance for SeparateProcessAppInstance {
         let process = command.spawn()?;
         let running_state = SeparateProcessAppRunningState {
             process,
+            transport,
             is_visible: true,
             has_focus: true,
         };
@@ -147,18 +302,35 @@ impl AppInstance for SeparateProcessAppInstance {
         let Some(mut running_state) = self.running_state.take() else {
             return Ok(());
         };
+        // Ask app to close gratefully
         BackboneShell::get()
             .proto_hub()
             .request_quit(self.instance_id);
+        // Wait until process done or kill if it takes too long
         wait_or_kill(&mut running_state.process, Duration::from_millis(500))?;
+        // Tear down transport if necessary
+        match running_state.transport {
+            SeparateProcessTransport::Grpc => {}
+            SeparateProcessTransport::Uds(transport) => {
+                transport.event_subscription_join_handle.abort();
+            }
+        }
         Ok(())
     }
 
-    fn send(&self, reply: &Reply) -> anyhow::Result<()> {
-        let _ = reply;
-        // Not relevant here. A separate-process instance subscribes itself to all events
-        // via normal gRPC.
-        bail!("should not be used in separate-process app instance")
+    fn send(&self, reply: Reply) -> anyhow::Result<()> {
+        let running_state = self.running_state.as_ref().context("app not running")?;
+        match &running_state.transport {
+            SeparateProcessTransport::Grpc => {
+                // Not relevant here. A gRPC-based separate-process instance subscribes itself to all events
+                // via normal gRPC.
+                bail!("should not be used in gRPC-based separate-process app instance")
+            }
+            SeparateProcessTransport::Uds(transport) => {
+                transport.direct_msg_sender.blocking_send(reply)?;
+                Ok(())
+            }
+        }
     }
 
     fn notify_app_is_ready(&mut self, callback: AppCallback) {
@@ -192,4 +364,13 @@ fn wait_or_kill(child: &mut Child, timeout: Duration) -> std::io::Result<()> {
         }
         thread::sleep(Duration::from_millis(10));
     }
+}
+
+fn build_socket_url(socket_path: &Path, instance_id: InstanceId) -> anyhow::Result<Url> {
+    let file_url =
+        Url::from_file_path(socket_path).map_err(|_| anyhow::anyhow!("Invalid socket path"))?;
+    let mut url = Url::parse(&format!("unix://{}", file_url.path()))?;
+    url.query_pairs_mut()
+        .append_pair("hostInstanceId", &instance_id.to_string());
+    Ok(url)
 }

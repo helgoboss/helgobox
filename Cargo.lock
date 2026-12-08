@@ -3322,6 +3322,7 @@ dependencies = [
  "baseview",
  "bindgen",
  "built 0.7.1",
+ "bytes",
  "bytesize",
  "cached",
  "camino",

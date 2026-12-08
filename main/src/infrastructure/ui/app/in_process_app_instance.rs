@@ -1,8 +1,8 @@
 use crate::domain::InstanceId;
 use crate::infrastructure::plugin::BackboneShell;
 use crate::infrastructure::proto::{
-    EventReply, GetOccasionalGlobalUpdatesReply, OccasionalGlobalUpdate, ProtoReceivers, Reply,
-    event_reply, occasional_global_update, reply,
+    EventReply, GetOccasionalGlobalUpdatesReply, OccasionalGlobalUpdate, Reply, event_reply,
+    occasional_global_update, reply,
 };
 use crate::infrastructure::ui::{AppHandle, AppInstance, AppPage, InstanceRef, called_from_dart};
 use anyhow::{Context, anyhow};
@@ -87,7 +87,7 @@ impl AppInstance for InProcessStandaloneAppInstance {
             app_library.show_app_instance(None, running_state.common_state.app_handle)?;
             if let Some(page) = page {
                 // Hmmm, yeah ...
-                let _ = self.send(&Reply {
+                let _ = self.send(Reply {
                     value: Some(reply::Value::EventReply(EventReply {
                         value: Some(event_reply::Value::OccasionalGlobalUpdatesReply(
                             GetOccasionalGlobalUpdatesReply {
@@ -147,15 +147,16 @@ impl AppInstance for InProcessStandaloneAppInstance {
         Ok(())
     }
 
-    fn send(&self, reply: &Reply) -> anyhow::Result<()> {
+    fn send(&self, reply: Reply) -> anyhow::Result<()> {
         self.running_state
             .as_ref()
             .context("app not open")?
             .common_state
-            .send(reply)
+            .send(&reply)
     }
 
     fn notify_app_is_ready(&mut self, callback: AppCallback) {
+        use futures::StreamExt;
         let Some(running_state) = &mut self.running_state else {
             return;
         };
@@ -163,16 +164,21 @@ impl AppInstance for InProcessStandaloneAppInstance {
         // Handshake finished! The app has the host callback and we have the app callback.
         running_state.common_state.app_callback = Some(callback);
         // Now we can start passing events to the app callback
-        let mut receivers = subscribe_to_events();
+        let receivers = BackboneShell::get()
+            .proto_hub()
+            .senders()
+            .subscribe_to_all();
+        let mut stream = receivers.get_stream_for_instance(instance_id);
         let join_handle = BackboneShell::get().spawn_in_async_runtime(async move {
-            receivers
-                .keep_processing_updates(instance_id, &|event_reply| {
-                    let reply = Reply {
-                        value: Some(reply::Value::EventReply(event_reply)),
-                    };
-                    send_to_app(callback, &reply);
-                })
-                .await;
+            loop {
+                let Some(Ok(event_reply)) = stream.next().await else {
+                    break;
+                };
+                let reply = Reply {
+                    value: Some(reply::Value::EventReply(event_reply)),
+                };
+                send_to_app(callback, &reply);
+            }
         });
         running_state.event_subscription_join_handle = Some(join_handle);
         // Register app window
@@ -296,10 +302,3 @@ fn send_to_app_internal(app_callback: AppCallback, bytes: Vec<u8>) {
 
 /// Signature of the function that's used from the host in order to call the external app.
 pub type AppCallback = unsafe extern "C" fn(data: *const u8, length: i32);
-
-fn subscribe_to_events() -> ProtoReceivers {
-    BackboneShell::get()
-        .proto_hub()
-        .senders()
-        .subscribe_to_all()
-}

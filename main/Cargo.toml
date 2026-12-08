@@ -221,6 +221,7 @@ mdns-sd.workspace = true
 typed_floats.workspace = true
 # Currently necessary to use Pot API
 enumset.workspace = true
+bytes.workspace = true
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 # For speech source

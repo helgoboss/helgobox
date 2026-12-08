@@ -6,8 +6,11 @@ use crate::infrastructure::proto::{
     QualifiedOccasionalRowUpdate, QualifiedOccasionalSlotUpdate, QualifiedOccasionalTrackUpdate,
     QualifiedOccasionalUnitUpdate, event_reply,
 };
-use futures::future;
+use futures::stream::{BoxStream, SelectAll, select_all};
+use tokio::sync::broadcast;
 use tokio::sync::broadcast::{Receiver, Sender};
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
 /// This must be a global object because it's responsible for supplying one gRPC endpoint with
 /// streaming data, and we have only one endpoint for all matrices.
@@ -46,113 +49,110 @@ pub struct ProtoReceivers {
 }
 
 impl ProtoReceivers {
-    pub async fn keep_processing_updates(
-        &mut self,
-        instance_id: InstanceId,
-        process: &impl Fn(EventReply),
-    ) {
-        future::join5(
-            future::join5(
-                keep_processing_session_filtered_updates(
-                    instance_id,
-                    process,
-                    &mut self.continuous_matrix_update_receiver,
-                ),
-                keep_processing_session_filtered_updates(
-                    instance_id,
-                    process,
-                    &mut self.continuous_column_update_receiver,
-                ),
-                keep_processing_session_filtered_updates(
-                    instance_id,
-                    process,
-                    &mut self.continuous_slot_update_receiver,
-                ),
-                keep_processing_updates(process, &mut self.occasional_global_update_receiver),
-                keep_processing_session_filtered_updates(
-                    instance_id,
-                    process,
-                    &mut self.occasional_instance_update_receiver,
-                ),
-            ),
-            future::join5(
-                keep_processing_session_filtered_updates(
-                    instance_id,
-                    process,
-                    &mut self.occasional_matrix_update_receiver,
-                ),
-                keep_processing_session_filtered_updates(
-                    instance_id,
-                    process,
-                    &mut self.occasional_track_update_receiver,
-                ),
-                keep_processing_session_filtered_updates(
-                    instance_id,
-                    process,
-                    &mut self.occasional_column_update_receiver,
-                ),
-                keep_processing_session_filtered_updates(
-                    instance_id,
-                    process,
-                    &mut self.occasional_row_update_receiver,
-                ),
-                keep_processing_session_filtered_updates(
-                    instance_id,
-                    process,
-                    &mut self.occasional_slot_update_receiver,
-                ),
-            ),
-            keep_processing_session_filtered_updates(
-                instance_id,
-                process,
-                &mut self.occasional_clip_update_receiver,
-            ),
-            keep_processing_session_filtered_updates(
-                instance_id,
-                process,
-                &mut self.occasional_unit_update_receiver,
-            ),
-            keep_processing_updates(
-                process,
-                &mut self.occasional_playtime_engine_update_receiver,
-            ),
-        )
-        .await;
+    pub fn get_stream_for_instance(&self, instance_id: InstanceId) -> SelectAll<ReplyStream> {
+        use futures::StreamExt;
+        let stream1 = transform_session_filtered_updates(
+            instance_id,
+            &self.continuous_matrix_update_receiver,
+        );
+        let stream2 = transform_session_filtered_updates(
+            instance_id,
+            &self.continuous_column_update_receiver,
+        );
+        let stream3 =
+            transform_session_filtered_updates(instance_id, &self.continuous_slot_update_receiver);
+        let stream4 = transform_global_filtered_updates(&self.occasional_global_update_receiver);
+        let stream5 = transform_session_filtered_updates(
+            instance_id,
+            &self.occasional_instance_update_receiver,
+        );
+        let stream6 = transform_session_filtered_updates(
+            instance_id,
+            &self.occasional_matrix_update_receiver,
+        );
+        let stream7 =
+            transform_session_filtered_updates(instance_id, &self.occasional_track_update_receiver);
+        let stream8 = transform_session_filtered_updates(
+            instance_id,
+            &self.occasional_column_update_receiver,
+        );
+        let stream9 =
+            transform_session_filtered_updates(instance_id, &self.occasional_row_update_receiver);
+        let stream10 =
+            transform_session_filtered_updates(instance_id, &self.occasional_slot_update_receiver);
+        let stream11 =
+            transform_session_filtered_updates(instance_id, &self.occasional_clip_update_receiver);
+        let stream12 =
+            transform_session_filtered_updates(instance_id, &self.occasional_unit_update_receiver);
+        let stream13 =
+            transform_global_filtered_updates(&self.occasional_playtime_engine_update_receiver);
+        select_all([
+            stream1.boxed(),
+            stream2.boxed(),
+            stream3.boxed(),
+            stream4.boxed(),
+            stream5.boxed(),
+            stream6.boxed(),
+            stream7.boxed(),
+            stream8.boxed(),
+            stream9.boxed(),
+            stream10.boxed(),
+            stream11.boxed(),
+            stream12.boxed(),
+            stream13.boxed(),
+        ])
     }
 }
 
-async fn keep_processing_session_filtered_updates<T>(
+fn transform_session_filtered_updates<T>(
     instance_id: InstanceId,
-    process: impl Fn(EventReply),
-    receiver: &mut Receiver<WithInstanceId<T>>,
-) where
-    T: Clone + Into<event_reply::Value>,
+    receiver: &Receiver<WithInstanceId<T>>,
+) -> ReplyStream
+where
+    T: Clone + Into<event_reply::Value> + Send + 'static,
 {
-    loop {
-        if let Ok(batch) = receiver.recv().await {
-            if batch.instance_id != instance_id {
-                continue;
-            }
-            let reply = EventReply {
-                value: Some(batch.value.into()),
-            };
-            process(reply);
+    response_stream(receiver, move |batch| {
+        if batch.instance_id != instance_id {
+            return None;
         }
-    }
+        let reply = EventReply {
+            value: Some(batch.value.into()),
+        };
+        Some(reply)
+    })
 }
 
-async fn keep_processing_updates<T>(process: impl Fn(EventReply), receiver: &mut Receiver<T>)
+fn transform_global_filtered_updates<T>(receiver: &Receiver<T>) -> ReplyStream
 where
-    T: Clone + Into<event_reply::Value>,
+    T: Clone + Into<event_reply::Value> + Send + 'static,
 {
-    loop {
-        if let Ok(batch) = receiver.recv().await {
-            let reply = EventReply {
-                value: Some(batch.into()),
+    response_stream(receiver, move |batch| {
+        let reply = EventReply {
+            value: Some(batch.into()),
+        };
+        Some(reply)
+    })
+}
+
+pub type ReplyStream = BoxStream<'static, Result<EventReply, BroadcastStreamRecvError>>;
+
+fn response_stream<T>(
+    receiver: &broadcast::Receiver<T>,
+    mut map: impl FnMut(T) -> Option<EventReply> + Send + 'static,
+) -> ReplyStream
+where
+    T: Clone + Send + 'static,
+{
+    use futures::StreamExt;
+    BroadcastStream::new(receiver.resubscribe())
+        .filter_map(move |result| {
+            let mapped = match result {
+                Ok(event) => map(event).map(Ok),
+                Err(error) => Some(Err(error)),
             };
-            process(reply);
-        }
-    }
+            std::future::ready(mapped)
+        })
+        .boxed()
 }
 
 impl Default for ProtoSenders {

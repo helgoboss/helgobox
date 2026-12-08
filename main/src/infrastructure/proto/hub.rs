@@ -15,7 +15,7 @@ use crate::infrastructure::proto::{
     qualified_occasional_unit_update,
 };
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ProtoHub {
     senders: ProtoSenders,
 }

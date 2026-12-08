@@ -2,6 +2,7 @@ use crate::domain::{InstanceId, UnitId};
 use crate::infrastructure::proto::Reply;
 use crate::infrastructure::ui::{
     AppCallback, InProcessStandaloneAppInstance, SeparateProcessAppInstance,
+    SeparateProcessTransportKind,
 };
 use anyhow::Result;
 use reaper_medium::Hwnd;
@@ -25,7 +26,7 @@ pub trait AppInstance: Debug {
 
     fn stop(&mut self) -> Result<()>;
 
-    fn send(&self, reply: &Reply) -> Result<()>;
+    fn send(&self, reply: Reply) -> Result<()>;
 
     /// Only relevant and called for in-process app instances.
     fn notify_app_is_ready(&mut self, callback: AppCallback);
@@ -90,11 +91,22 @@ pub fn create_shared_app_instance(instance_id: InstanceId) -> SharedAppInstance 
         // the window opacity). It will try to control the child window, not the outer window.
         // This could be solved on app side by navigating up the child/parent window chain, but
         // it's not something I want to do now as long as we don't support docking anyway.
-        // Therefore: Standalone mode on macOS!
+        // Therefore: Separate-window mode on macOS!
+        // share(SeparateProcessAppInstance::new(
+        //     instance_id,
+        //     SeparateProcessTransportKind::Uds,
+        // ))
+        // share(SeparateProcessAppInstance::new(
+        //     instance_id,
+        //     SeparateProcessTransportKind::Grpc,
+        // ))
         share(InProcessStandaloneAppInstance::new(instance_id))
     } else {
         // share(InProcessStandaloneAppInstance::new(instance_id))
-        share(SeparateProcessAppInstance::new(instance_id))
+        share(SeparateProcessAppInstance::new(
+            instance_id,
+            SeparateProcessTransportKind::Uds,
+        ))
     }
 }
 

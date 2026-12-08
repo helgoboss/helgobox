@@ -9,3 +9,5 @@ pub use separate_process_app_instance::*;
 
 mod app_library;
 pub use app_library::*;
+
+mod handlers;
