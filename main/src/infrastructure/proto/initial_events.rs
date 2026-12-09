@@ -77,10 +77,17 @@ pub fn create_initial_instance_updates(
         #[cfg(feature = "playtime")]
         {
             if playtime_clip_engine::thread_util::setting_thread_prios_failed() {
-                let mut msg = "Setting thread priorities was not successful! This means that clip playback and recording performance will not be optimal!".to_string();
-                if cfg!(target_os = "linux") && reaper_revision < "7.30+dev0116" {
-                    msg += " This issue should disappear as soon as you update to the upcoming REAPER version 7.31+.";
+                let mut msg = "Playtime could not set the desired thread priorities. This may lead to audio dropouts during clip playback and recording.".to_string();
+                if cfg!(target_os = "linux") {
+                    if reaper_revision < "7.30+dev0116" {
+                        msg += " Please update to REAPER 7.31 or newer.";
+                    } else {
+                        msg += " Make sure your Linux user account has permission to use real-time scheduling.";
+                    }
                 }
+                warnings.push(Update::warning(Severity::High, Some(Scope::Playtime), msg));
+            } else if playtime_clip_engine::thread_util::realtime_thread_prios_unavailble() {
+                let msg = "Playtime is running without real-time thread priorities. This may lead to audio dropouts during clip playback and recording. Check REAPER's audio device settings and make sure your Linux user account has permission to use real-time scheduling.".to_string();
                 warnings.push(Update::warning(Severity::High, Some(Scope::Playtime), msg));
             }
         }
