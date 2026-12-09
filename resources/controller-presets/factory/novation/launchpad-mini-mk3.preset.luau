@@ -7,7 +7,7 @@
 ---     This controller preset exposes all control elements of the Launchpad Mini mk3 in a neutral way. It supports
 ---     ReaLearn color feedback as well as Playtime slot status feedback.
 --- midi_identity_pattern: F0 7E ?  06 02 00 20 29 13 01 00 00 * F7
---- midi_output_port_patterns: ["macos:*DAW*", "windows:LPMiniMK3 MIDI"]
+--- midi_output_port_patterns: ["macos:*DAW*", "windows:LPMiniMK3 MIDI", "linux:*DAW*", "linux:*MIDI 1*", "linux:* DA"]
 --- provided_schemes: [novation/launchpad-mini-mk3/live, grid]
 
 --!strict
