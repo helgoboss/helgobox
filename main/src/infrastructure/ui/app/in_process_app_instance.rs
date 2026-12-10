@@ -170,10 +170,7 @@ impl AppInstance for InProcessStandaloneAppInstance {
             .subscribe_to_all();
         let mut stream = receivers.get_stream_for_instance(instance_id);
         let join_handle = BackboneShell::get().spawn_in_async_runtime(async move {
-            loop {
-                let Some(Ok(event_reply)) = stream.next().await else {
-                    break;
-                };
+            while let Some(Ok(event_reply)) = stream.next().await {
                 let reply = Reply {
                     value: Some(reply::Value::EventReply(event_reply)),
                 };
