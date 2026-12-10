@@ -802,7 +802,7 @@ impl PlaytimeProtoRequestHandler {
     }
 
     pub fn set_track_pan(&self, req: SetTrackPanRequest) -> Result<Response<Empty>, Status> {
-        let pan = ReaperPanValue::new_panic(req.pan.clamp(-1.0, 1.0));
+        let pan = ReaperPanValue::new_clamped(req.pan);
         self.handle_track_command(&req.track_address, |_matrix, track| {
             track.set_pan_smart(pan, TrackSetSmartOpts::default())?;
             Ok(())
