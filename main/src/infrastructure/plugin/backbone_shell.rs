@@ -3119,7 +3119,7 @@ fn decompress_app() -> anyhow::Result<()> {
 
 impl HookCustomMenu for BackboneShell {
     fn call(menuidstr: &ReaperStr, menu: Hmenu, flag: MenuHookFlag) {
-        if flag != MenuHookFlag::Init || menuidstr.to_str() != "Main extensions" {
+        if flag != MenuHookFlag::Init || menuidstr.to_string_lossy() != "Main extensions" {
             return;
         }
         let swell_menu = Menu::new(menu.as_ptr());

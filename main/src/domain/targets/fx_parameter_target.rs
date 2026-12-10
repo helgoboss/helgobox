@@ -149,7 +149,7 @@ impl RealearnTarget for FxParameterTarget {
             // Even if a REAPER-normalized value can take numbers > 1.0, the usual value range
             // is in fact normalized in the classical sense (unit interval).
             .format_reaper_normalized_value(ReaperNormalizedFxParamValue::new(value.get()))
-            .map(|s| s.into_string());
+            .map(|s| s.to_string_lossy().into_owned());
         formatted_value.unwrap_or_else(|_| self.format_value_generic(value, context))
     }
 
@@ -221,7 +221,14 @@ impl RealearnTarget for FxParameterTarget {
     }
 
     fn text_value(&self, _: ControlContext) -> Option<Cow<'static, str>> {
-        Some(self.param.formatted_value().ok()?.into_string().into())
+        Some(
+            self.param
+                .formatted_value()
+                .ok()?
+                .to_string_lossy()
+                .into_owned()
+                .into(),
+        )
     }
 
     fn prop_value(&self, key: &str, _: ControlContext) -> Option<PropValue> {
@@ -231,9 +238,8 @@ impl RealearnTarget for FxParameterTarget {
                 self.param
                     .name()
                     .ok()?
-                    .into_inner()
                     .to_string_lossy()
-                    .to_string()
+                    .into_owned()
                     .into(),
             )),
             "fx_parameter.macro.name" => {

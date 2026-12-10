@@ -3655,12 +3655,7 @@ impl<'a> MutableMappingPanel<'a> {
                         ));
                         // We also set name so that we can easily switch between types.
                         // Parameter names are not reliably UTF-8-encoded (e.g. "JS: Stereo Width")
-                        let param_name = param
-                            .name()
-                            .unwrap()
-                            .into_inner()
-                            .to_string_lossy()
-                            .to_string();
+                        let param_name = param.name().unwrap().to_string_lossy().into_owned();
                         self.change_mapping(MappingCommand::ChangeTarget(
                             TargetCommand::SetParamName(param_name),
                         ));
@@ -3705,7 +3700,7 @@ impl<'a> MutableMappingPanel<'a> {
                             self.change_mapping(MappingCommand::ChangeTarget(
                                 TargetCommand::SetRouteIndex(i as _),
                             ));
-                            let route_name = route.name().into_string();
+                            let route_name = route.name().to_string_lossy().into_owned();
                             self.change_mapping(MappingCommand::ChangeTarget(
                                 TargetCommand::SetRouteName(route_name),
                             ));
@@ -7921,7 +7916,7 @@ fn track_combo_box_entries(project: Project) -> impl ExactSizeIterator<Item = St
         let indentation = ".".repeat(current_folder_level.unsigned_abs() as usize * 4);
         let space = if indentation.is_empty() { "" } else { " " };
         let name = track.name().expect("non-master track must have name");
-        let label = format!("{}. {}{}{}", i + 1, indentation, space, name.to_str());
+        let label = format!("{}. {}{}{}", i + 1, indentation, space, name);
         current_folder_level += track.folder_depth_change();
         label
     })

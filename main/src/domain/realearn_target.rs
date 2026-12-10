@@ -361,11 +361,11 @@ pub enum CompoundChangeEvent<'a> {
 
 pub fn get_track_name(t: &Track, scope: TrackScope) -> String {
     if let Some(n) = t.name() {
-        if n.to_str().is_empty() {
+        if n.is_empty() {
             let track_index = scoped_track_index(t, scope);
             format!("Track {}", track_index.unwrap_or(0) + 1)
         } else {
-            n.into_string()
+            n.to_string_lossy().into_owned()
         }
     } else {
         "<Master>".to_string()

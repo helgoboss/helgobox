@@ -353,6 +353,9 @@ impl HelgoboxPlugin {
         index: u32,
         reaper_str: &ReaperStr,
     ) -> Result<Option<RawParamValue>, &'static str> {
+        // We use to_str, which panics if the REAPER string is not valid UTF-8. This is
+        // correct here because if it's not UTF-8, something is very wrong, and we want to know
+        // about it.
         let text_input = reaper_str.to_str();
         if text_input.is_empty() {
             // REAPER checks if we support this.

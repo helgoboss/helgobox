@@ -322,7 +322,11 @@ impl Display for Keystroke {
             K::VirtKey(CONTROL) => "Ctrl/Cmd".into(),
             K::VirtKey(MENU) => "Alt/Opt".into(),
             K::VirtKey(WIN) => "Win/^".into(),
-            _ => self.format_key_via_reaper().into_string().into(),
+            _ => self
+                .format_key_via_reaper()
+                .to_string_lossy()
+                .into_owned()
+                .into(),
         };
         f.write_str(label.as_ref())
     }

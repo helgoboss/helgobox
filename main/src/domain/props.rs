@@ -696,7 +696,13 @@ impl TargetProp for TargetRouteNameProp {
 
     fn get_value(&self, args: PropGetValueArgs<MappingAndTarget>) -> Option<PropValue> {
         Some(PropValue::Text(
-            args.object.target.route()?.name().into_string().into(),
+            args.object
+                .target
+                .route()?
+                .name()
+                .to_string_lossy()
+                .into_owned()
+                .into(),
         ))
     }
 }

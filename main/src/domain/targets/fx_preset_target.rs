@@ -157,7 +157,7 @@ impl RealearnTarget for FxPresetTarget {
     }
 
     fn text_value(&self, _: ControlContext) -> Option<Cow<'static, str>> {
-        Some(self.fx.preset_name()?.into_string().into())
+        Some(self.fx.preset_name()?.to_string_lossy().into_owned().into())
     }
 
     fn numeric_value(&self, _: ControlContext) -> Option<NumericValue> {

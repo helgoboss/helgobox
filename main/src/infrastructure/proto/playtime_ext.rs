@@ -221,7 +221,11 @@ impl generated::TrackInList {
     pub fn from_engine(track: &reaper_high::Track, level: u32) -> Self {
         Self {
             id: convert_track_id_to_proto(track),
-            name: track.name().unwrap_or_default().into_string(),
+            name: track
+                .name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
             level,
         }
     }
@@ -257,7 +261,13 @@ impl TimeSignature {
 
 impl occasional_track_update::Update {
     pub fn name(track: &reaper_high::Track) -> Self {
-        Self::Name(track.name().unwrap_or_default().into_string())
+        Self::Name(
+            track
+                .name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        )
     }
 
     pub fn color(track: &reaper_high::Track) -> Self {

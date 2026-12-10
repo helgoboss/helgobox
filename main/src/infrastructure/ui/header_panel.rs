@@ -158,7 +158,7 @@ impl HeaderPanel {
         let Some(csv) = csv else {
             return;
         };
-        let tags = parse_tags_from_csv(csv.to_str());
+        let tags = parse_tags_from_csv(&csv.to_string_lossy());
         instance_model.borrow_mut().change_with_notification(
             InstanceCommand::SetTags(tags),
             None,
@@ -3042,7 +3042,8 @@ fn edit_fx_id(fx_id: &FxId) -> Result<FxId, EditFxIdError> {
             512,
         )
         .ok_or(EditFxIdError::Cancelled)?;
-    let split: Vec<_> = csv.to_str().split(';').collect();
+    let cow = csv.to_string_lossy();
+    let split: Vec<_> = cow.split(';').collect();
     if let [name, file_name, preset_name] = split.as_slice() {
         let new_fx_id = FxId {
             name: name.to_string(),
@@ -3170,7 +3171,8 @@ fn edit_compartment_parameter_internal(
             1024,
         )
         .ok_or("cancelled")?;
-    let tuples = csv.to_str().split(';').tuples();
+    let cow = csv.to_string_lossy();
+    let tuples = cow.split(';').tuples();
     let out_settings: Vec<_> = tuples
         .zip(settings)
         .map(|((name, value_count), old_setting)| ParamSetting {
@@ -3203,7 +3205,8 @@ fn edit_osc_device(mut dev: OscDevice) -> Result<OscDevice, EditOscDevError> {
             512,
         )
         .ok_or(EditOscDevError::Cancelled)?;
-    let splitted: Vec<_> = csv.to_str().split(';').collect();
+    let cow = csv.to_string_lossy();
+    let splitted: Vec<_> = cow.split(';').collect();
     if let [name, local_port, device_host, device_port] = splitted.as_slice() {
         dev.set_name(name.to_string());
         dev.set_local_port(local_port.parse::<u16>().ok());

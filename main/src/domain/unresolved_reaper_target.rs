@@ -1013,7 +1013,7 @@ impl VirtualFxParameter {
                 // Parameter names are not reliably UTF-8-encoded (e.g. "JS: Stereo Width")
                 .find(|p| {
                     if let Ok(param_name) = p.name() {
-                        name.matches(&param_name.into_inner().to_string_lossy())
+                        name.matches(&param_name.to_string_lossy())
                     } else {
                         false
                     }
@@ -1697,14 +1697,14 @@ impl fmt::Display for VirtualChainFx {
 fn find_track_by_name(project: Project, name: &WildMatch) -> Option<Track> {
     project.tracks().find(|t| match t.name() {
         None => false,
-        Some(n) => name.matches(n.to_str()),
+        Some(n) => name.matches(&n.to_string_lossy()),
     })
 }
 
 fn find_tracks_by_name(project: Project, name: &WildMatch) -> impl Iterator<Item = Track> + '_ {
     project.tracks().filter(move |t| match t.name() {
         None => false,
-        Some(n) => name.matches(n.to_str()),
+        Some(n) => name.matches(&n.to_string_lossy()),
     })
 }
 
@@ -1956,7 +1956,7 @@ pub fn get_fx_name(fx: &Fx) -> String {
 ///
 /// https://github.com/helgoboss/helgobox/issues/595
 pub fn with_fx_name<R>(fx: &Fx, f: impl FnOnce(Cow<str>) -> R) -> R {
-    f(fx.name().into_inner().to_string_lossy())
+    f(fx.name().to_string_lossy())
 }
 
 #[derive(Clone, Debug, Display, Error)]
@@ -2150,7 +2150,7 @@ fn find_route_by_name(
     name: &WildMatch,
     route_type: TrackRouteType,
 ) -> Option<TrackRoute> {
-    let matcher = |r: &TrackRoute| name.matches(r.name().to_str());
+    let matcher = |r: &TrackRoute| name.matches(&r.name().to_string_lossy());
     match route_type {
         TrackRouteType::Send => track.typed_sends(SendPartnerType::Track).find(matcher),
         TrackRouteType::Receive => track.receives().find(matcher),

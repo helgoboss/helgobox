@@ -1426,7 +1426,7 @@ impl TargetModel {
                 fx_info.sub_type_expression
             },
             fx_name: fx_info.effect_name,
-            preset_name: fx.preset_name().map(|n| n.into_string()),
+            preset_name: fx.preset_name().map(|n| n.to_string_lossy().into_owned()),
             chunk: Rc::new(fx.tag_chunk()?.content().to_owned()),
             // chunk: Rc::new(fx.vst_chunk_encoded()?.into_string()),
         };
@@ -4647,7 +4647,7 @@ impl ResolvedConcreteTrackInstruction<'_> {
     }
 
     pub fn name(&self) -> Option<String> {
-        Some(self.track.as_ref()?.name()?.into_string())
+        Some(self.track.as_ref()?.name()?.to_string_lossy().into_owned())
     }
 
     pub fn index(&self) -> Option<u32> {

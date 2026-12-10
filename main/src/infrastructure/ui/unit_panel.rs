@@ -496,7 +496,8 @@ impl UnitPanel {
             Some(csv) => csv,
         };
         // Parse result CSV
-        let split: Vec<_> = csv.to_str().split('|').collect();
+        let cow = csv.to_string_lossy();
+        let split: Vec<_> = cow.split('|').collect();
         let (unit_key, unit_name, tags_as_csv) = match split.as_slice() {
             [unit_key, unit_name, tags_as_csv] => (unit_key, unit_name, tags_as_csv),
             _ => bail!("couldn't split result"),

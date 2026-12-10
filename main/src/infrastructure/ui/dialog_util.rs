@@ -9,7 +9,7 @@ pub fn prompt_for(caption: &str, initial_value: &str) -> Option<String> {
     Reaper::get()
         .medium_reaper()
         .get_user_inputs("Helgobox", 1, captions_csv, initial_value, 256)
-        .map(|r| r.to_str().trim().to_owned())
+        .map(|r| r.to_string_lossy().trim().to_owned())
 }
 
 pub fn add_group_via_dialog(
