@@ -3,17 +3,21 @@ use crate::infrastructure::ui::bindings::root;
 use std::time::Duration;
 use swell_ui::{SharedView, View, ViewContext, Window};
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct HiddenHelperPanel {
     view: ViewContext,
+    shutdown_on_destroy: bool,
 }
 
 const PLAYTIME_ENGINE_STATS_TIMER_ID: usize = 322;
 const HELGOBOX_TOOLBAR_CHECK_TIMER_ID: usize = 323;
 
 impl HiddenHelperPanel {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(shutdown_on_destroy: bool) -> Self {
+        Self {
+            view: Default::default(),
+            shutdown_on_destroy,
+        }
     }
 }
 
@@ -37,8 +41,12 @@ impl View for HiddenHelperPanel {
     }
 
     fn on_destroy(self: SharedView<Self>, _window: Window) {
-        // Switch lights off. Essential to call this here and not later on drop!
-        BackboneShell::get().shutdown();
+        if self.shutdown_on_destroy {
+            // We are probably running in a REAPER version < 7.55, which doesn't yet have
+            // exit hooks. Initiating shutdown here is the fallback solution.
+            // Switch lights off. Essential to call this here and not later on drop!
+            BackboneShell::get().shutdown();
+        }
     }
 
     fn timer(&self, id: usize) -> bool {

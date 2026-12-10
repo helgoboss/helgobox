@@ -206,7 +206,7 @@ pub struct BackboneShell {
     welcome_panel: RefCell<Option<SharedView<WelcomePanel>>>,
     toolbar_change_detector: Option<RefCell<ToolbarChangeDetector>>,
     /// We need to keep this panel in memory in order to be informed when it's destroyed.
-    _shutdown_detection_panel: SharedView<HiddenHelperPanel>,
+    _hidden_helper_panel: SharedView<HiddenHelperPanel>,
 }
 
 #[derive(Clone, Debug)]
@@ -501,22 +501,25 @@ impl BackboneShell {
         } else {
             None
         };
-        // Open a hidden child window to take care of a few things:
-        // - Shutdown detection (works only until REAPER 7.51, is replaced with "at_exit" hook in REAPER 7.55)
-        // - Playtime & toolbar timers (could probably be replaced with REAPER timers at some point, but as long
-        //   as we want to support REAPER <= 7.51, there's no good reason to change that because we need the
-        //   hidden window anyway)
-        let shutdown_detection_panel = SharedView::new(HiddenHelperPanel::new());
-        shutdown_detection_panel.clone().open(reaper_main_window());
         // For REAPER 7.55+, registering an at-exit hook will succeed
         extern "C" fn at_exit() {
             let _ = std::panic::catch_unwind(|| {
                 BackboneShell::get().shutdown();
             });
         }
-        let _ = Reaper::get()
+        let exit_hook_registered = Reaper::get()
             .medium_session()
-            .plugin_register_add_at_exit(at_exit);
+            .plugin_register_add_at_exit(at_exit)
+            .is_ok();
+        // Open a hidden child window to take care of a few things:
+        // - Shutdown detection (works only until REAPER 7.51, is replaced with "at_exit" hook in REAPER 7.55)
+        // - Playtime & toolbar timers (could probably be replaced with REAPER timers at some point, but as long
+        //   as we want to support REAPER <= 7.51, there's no good reason to change that because we need the
+        //   hidden window anyway)
+        let shutdown_on_panel_destroy = !exit_hook_registered;
+        let hidden_helper_panel =
+            SharedView::new(HiddenHelperPanel::new(shutdown_on_panel_destroy));
+        hidden_helper_panel.clone().open(reaper_main_window());
         BackboneShell {
             async_runtime: RefCell::new(Some(async_runtime)),
             _tracing_hook: tracing_hook,
@@ -546,7 +549,7 @@ impl BackboneShell {
             proto_hub: Arc::new(crate::infrastructure::proto::ProtoHub::new()),
             welcome_panel: Default::default(),
             toolbar_change_detector,
-            _shutdown_detection_panel: shutdown_detection_panel,
+            _hidden_helper_panel: hidden_helper_panel,
         }
     }
 
@@ -667,11 +670,14 @@ impl BackboneShell {
     /// Doing this on main processor drop is too late as audio won't be running anymore and the MIDI devices will
     /// already be closed. Opening them again - in a destructor - is not good practice.
     ///
-    /// This should be called early in the REAPER shutdown procedure. At the moment, we call it when a hidden window
-    /// is destroyed and additionally - in later REAPER versions - by a REAPER exit hook.
+    /// This should be called early in the REAPER shutdown procedure. Right now we call it
+    /// in the official REAPER exit hook. If registering such a hook fails (REAPER < 7.55),
+    /// we call it when a hidden window.
+    ///
+    /// Even though since Helgobox v2.22.0, this function is not called twice anymore, it
+    /// should still be idempotent, just in case. That means it should not panic just because
+    /// the shutdown already happened.
     pub fn shutdown(&self) {
-        // In later REAPER versions with REAPER exit hooks, this can be called twice! To avoid a crash on exit,
-        // we should not panic if the following operation doesn't succeed.
         let _ = self.temporarily_reclaim_control_surface_ownership(|control_surface| {
             let middleware = control_surface.middleware_mut();
             middleware.shutdown();
