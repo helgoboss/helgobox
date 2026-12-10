@@ -3658,7 +3658,7 @@ pub fn get_fx_param_label(fx_param: Option<&FxParameter>, index: u32) -> Cow<'st
 }
 
 pub fn get_route_label(route: &TrackRoute) -> String {
-    format!("{}. {}", route.index() + 1, route.name().to_str())
+    format!("{}. {}", route.index() + 1, route.name())
 }
 
 pub fn get_optional_fx_label(virtual_chain_fx: &VirtualChainFx, fx: Option<&Fx>) -> String {
@@ -4783,10 +4783,10 @@ pub fn get_track_label(track: &Track) -> String {
         TrackLocation::NormalTrack(i) => {
             let position = i + 1;
             let name = track.name().expect("non-master track must have name");
-            let name = name.to_str();
             if name.is_empty() {
                 format!("{position}. <no name>")
             } else {
+                let name = name.to_string_lossy();
                 format!("{position}. {name}")
             }
         }
@@ -4888,7 +4888,7 @@ impl MakeFxNonStickyMode {
                 VirtualFx::ChainFx {
                     is_input_fx: fx.is_input_fx(),
                     chain_fx: VirtualChainFx::ByName {
-                        wild_match: WildMatch::new(fx.name().to_str()),
+                        wild_match: WildMatch::new(&fx.name().to_string_lossy()),
                         allow_multiple: *self == MakeFxNonStickyMode::AllNamed,
                     },
                 }
@@ -4918,7 +4918,7 @@ impl MakeTrackNonStickyMode {
             MakeTrackNonStickyMode::Named | MakeTrackNonStickyMode::AllNamed => {
                 if let Some(name) = track?.name() {
                     VirtualTrack::ByName {
-                        wild_match: WildMatch::new(name.to_str()),
+                        wild_match: WildMatch::new(&name.to_string_lossy()),
                         allow_multiple: *self == MakeTrackNonStickyMode::AllNamed,
                     }
                 } else {

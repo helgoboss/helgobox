@@ -137,7 +137,7 @@ impl FxId {
             return fx_id;
         }
         fx_id.preset_name = preset_name
-            .map(|s| s.to_str().trim().to_string())
+            .map(|s| s.to_string_lossy().trim().to_string())
             .unwrap_or_default();
         fx_id
     }
