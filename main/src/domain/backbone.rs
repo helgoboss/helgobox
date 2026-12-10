@@ -256,10 +256,12 @@ impl Backbone {
             .borrow_mut()
             .take()
             .context("track not learning")?;
-        state
-            .track
-            .set_recording_input_with_notification(Some(input));
-        (state.on_learned)(input)?;
+        if state.track.is_available() {
+            state
+                .track
+                .set_recording_input_with_notification(Some(input));
+            (state.on_learned)(input)?;
+        }
         self.additional_feedback_event_sender
             .send_complaining(AdditionalFeedbackEvent::LearningInputOfTrackChanged);
         Ok(())
