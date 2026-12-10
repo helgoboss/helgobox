@@ -15,6 +15,7 @@ use base::Global;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::UnboundedReceiverStream;
+use tracing::warn;
 
 type SimpleResponse = (StatusCode, &'static str);
 
@@ -91,7 +92,7 @@ pub async fn handle_websocket_upgrade(socket: WebSocket, topics: Topics, clients
             .forward(ws_sender_sink)
             .map(|result| {
                 if let Err(e) = result {
-                    eprintln!("error sending websocket msg: {e}");
+                    warn!("error sending websocket msg: {e}");
                 }
             }),
     );
@@ -117,7 +118,7 @@ pub async fn handle_websocket_upgrade(socket: WebSocket, topics: Topics, clients
         let _msg = match result {
             Ok(msg) => msg,
             Err(e) => {
-                eprintln!("websocket error: {e}");
+                warn!("websocket error: {e}");
                 break;
             }
         };

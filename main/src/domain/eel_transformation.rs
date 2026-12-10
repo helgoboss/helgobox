@@ -6,6 +6,7 @@ use helgoboss_learn::{
 use std::os::raw::c_void;
 
 use atomic::Atomic;
+use base::best_effort_println;
 use reaper_medium::reaper_str;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -164,7 +165,7 @@ unsafe extern "C" fn stop(_: *mut c_void, amt: *mut f64) -> f64 {
 
 unsafe extern "C" fn realearn_dbg(_: *mut c_void, amt: *mut f64) -> bool {
     unsafe {
-        println!("{}", *amt);
+        best_effort_println!("{}", *amt);
     }
     true
 }

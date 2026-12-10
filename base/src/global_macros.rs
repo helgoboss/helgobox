@@ -28,3 +28,12 @@ macro_rules! make_available_globally_in_main_thread_on_demand {
         }
     };
 }
+
+/// A panic-safe version of println.
+#[macro_export]
+macro_rules! best_effort_println {
+    ($($arg:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
