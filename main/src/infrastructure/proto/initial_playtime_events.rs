@@ -33,10 +33,14 @@ pub fn create_initial_matrix_updates(matrix: Option<&Matrix>) -> Vec<OccasionalM
             .map(|u| OccasionalMatrixUpdate { update: Some(u) })
             .collect()
     }
+    let matrix_gone_update = || create(iter::once(Update::MatrixExists(false)));
     let Some(matrix) = matrix else {
-        return create(iter::once(Update::MatrixExists(false)));
+        return matrix_gone_update();
     };
     let project = matrix.project();
+    if !project.is_available() {
+        return matrix_gone_update();
+    }
     let master_track = project.master_track().expect("project gone");
     let updates = [
         Update::MatrixExists(true),
@@ -69,6 +73,10 @@ pub fn create_initial_track_updates(
     let Some(matrix) = matrix else {
         return vec![];
     };
+    let project = matrix.project();
+    if !project.is_available() {
+        return vec![];
+    }
     let track_by_guid: NonCryptoHashMap<Guid, Track> = matrix
         .columns()
         .flat_map(|column| {
@@ -114,6 +122,10 @@ pub fn create_initial_slot_updates(matrix: Option<&Matrix>) -> Vec<QualifiedOcca
     let Some(matrix) = matrix else {
         return vec![];
     };
+    let project = matrix.project();
+    if !project.is_available() {
+        return vec![];
+    }
     matrix
         .slots()
         .map(|slot| {
@@ -136,6 +148,10 @@ pub fn create_initial_clip_updates(matrix: Option<&Matrix>) -> Vec<QualifiedOcca
     let Some(matrix) = matrix else {
         return vec![];
     };
+    let project = matrix.project();
+    if !project.is_available() {
+        return vec![];
+    }
     matrix
         .clip_employments()
         .map(|item| QualifiedOccasionalClipUpdate {

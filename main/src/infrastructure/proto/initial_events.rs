@@ -41,6 +41,9 @@ pub fn create_initial_global_updates() -> Vec<OccasionalGlobalUpdate> {
 pub fn create_initial_instance_updates(
     instance_shell: &InstanceShell,
 ) -> Vec<OccasionalInstanceUpdate> {
+    if !instance_shell.processor_context().project_is_available() {
+        return vec![];
+    }
     use occasional_instance_update::Update;
     fn create(updates: impl Iterator<Item = Update>) -> Vec<OccasionalInstanceUpdate> {
         updates
@@ -161,6 +164,9 @@ pub fn create_initial_unit_updates(
     instance_shell: &InstanceShell,
 ) -> Vec<QualifiedOccasionalUnitUpdate> {
     use qualified_occasional_unit_update::Update;
+    if !instance_shell.processor_context().project_is_available() {
+        return vec![];
+    }
     instance_shell
         .all_unit_models()
         .map(|unit_model| {

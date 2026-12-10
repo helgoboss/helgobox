@@ -218,7 +218,7 @@ impl Instance {
         }
         #[cfg(feature = "playtime")]
         {
-            if events.is_empty() {
+            if events.is_empty() || !self.processor_context.project_is_available() {
                 return;
             }
             if let Some(matrix) = self.playtime.clip_matrix.as_ref() {

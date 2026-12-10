@@ -2293,6 +2293,9 @@ impl<EH: DomainEventHandler> MainProcessor<EH> {
     }
 
     pub fn send_all_feedback(&self) {
+        if !self.basics.context.project_is_available() {
+            return;
+        }
         self.basics.clear_last_feedback();
         self.send_feedback(FeedbackReason::Normal, self.feedback_all());
     }

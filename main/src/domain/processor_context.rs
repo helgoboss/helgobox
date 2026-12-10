@@ -69,6 +69,14 @@ impl ProcessorContext {
         Ok(context)
     }
 
+    pub fn project_is_available(&self) -> bool {
+        if let Some(project) = self.project {
+            project.is_available()
+        } else {
+            true
+        }
+    }
+
     pub fn containing_fx(&self) -> &Fx {
         &self.containing_fx
     }
