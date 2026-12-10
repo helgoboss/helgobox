@@ -589,27 +589,33 @@ impl UnitData {
 
     /// Applies this session data to the given session.
     #[allow(unused_variables)]
-    pub fn apply_to_model(&self, shared_session: &SharedUnitModel) -> anyhow::Result<()> {
-        let mut session = shared_session.borrow_mut();
-        if let Some(v) = self.version.as_ref()
-            && BackboneShell::version() < v
-        {
-            notification::warn(format!(
-                "The session that is about to load was saved with ReaLearn {}, which is \
+    pub fn apply_to_model(&self, shared_unit_model: &SharedUnitModel) -> anyhow::Result<()> {
+        // Don't keep unit model borrowed while possible notification dialog open (can easily lead
+        // to "RefCell already mutably borrowed" errors).
+        let result = {
+            let mut unit_model = shared_unit_model.borrow_mut();
+            if let Some(v) = self.version.as_ref()
+                && BackboneShell::version() < v
+            {
+                notification::warn(format!(
+                    "The session that is about to load was saved with ReaLearn {}, which is \
                          newer than the installed version {}. Things might not work as expected. \
                          Even more importantly: Saving might result in loss of the data that was \
                          saved with the new ReaLearn version! Please consider upgrading your \
                          ReaLearn installation to the latest version.",
-                v,
-                BackboneShell::version()
-            ));
-        }
-        let result = self.apply_to_model_internal(&mut session, Rc::downgrade(shared_session));
+                    v,
+                    BackboneShell::version()
+                ));
+            }
+            let result =
+                self.apply_to_model_internal(&mut unit_model, Rc::downgrade(shared_unit_model));
+            // Notify
+            unit_model.notify_everything_has_changed();
+            unit_model.notify_compartment_loaded(CompartmentKind::Main);
+            unit_model.notify_compartment_loaded(CompartmentKind::Controller);
+            result
+        };
         notification::notify_user_on_anyhow_error(result);
-        // Notify
-        session.notify_everything_has_changed();
-        session.notify_compartment_loaded(CompartmentKind::Main);
-        session.notify_compartment_loaded(CompartmentKind::Controller);
         Ok(())
     }
 

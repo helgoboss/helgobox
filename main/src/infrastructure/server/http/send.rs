@@ -175,7 +175,7 @@ pub fn send_sessions_to_subscribed_clients() {
     .unwrap();
 }
 
-pub fn keep_informing_clients_about_session_events(shared_session: &SharedUnitModel) {
+pub fn keep_informing_clients_about_unit_events(shared_session: &SharedUnitModel) {
     let session = shared_session.borrow();
     let instance_state = session.unit().borrow();
     when(

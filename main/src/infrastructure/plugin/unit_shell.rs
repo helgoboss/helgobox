@@ -24,7 +24,7 @@ use crate::application::{AutoUnitData, SharedInstanceModel, SharedUnitModel, Uni
 use crate::infrastructure::plugin::backbone_shell::BackboneShell;
 
 use crate::infrastructure::data::UnitData;
-use crate::infrastructure::server::http::keep_informing_clients_about_session_events;
+use crate::infrastructure::server::http::keep_informing_clients_about_unit_events;
 use crate::infrastructure::ui::instance_panel::InstancePanel;
 
 const NORMAL_REAL_TIME_TASK_QUEUE_SIZE: usize = 1000;
@@ -148,7 +148,7 @@ impl UnitShell {
         shared_unit_model
             .borrow_mut()
             .set_ui(Rc::downgrade(&unit_panel));
-        keep_informing_clients_about_session_events(&shared_unit_model);
+        keep_informing_clients_about_unit_events(&shared_unit_model);
         // TODO-high-playtime-refactoring We should register this like the instance - one layer higher and only
         //  by passing the UnitShell (the root for everything unit-related).
         let unit_info = UnitInfo {
