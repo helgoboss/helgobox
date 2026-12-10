@@ -510,7 +510,9 @@ impl BackboneShell {
         shutdown_detection_panel.clone().open(reaper_main_window());
         // For REAPER 7.55+, registering an at-exit hook will succeed
         extern "C" fn at_exit() {
-            BackboneShell::get().shutdown();
+            let _ = std::panic::catch_unwind(|| {
+                BackboneShell::get().shutdown();
+            });
         }
         let _ = Reaper::get()
             .medium_session()
