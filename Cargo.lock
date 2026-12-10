@@ -3305,7 +3305,7 @@ dependencies = [
 
 [[package]]
 name = "helgobox"
-version = "2.21.1"
+version = "2.22.0-pre.1"
 dependencies = [
  "ab_glyph",
  "anyhow",
