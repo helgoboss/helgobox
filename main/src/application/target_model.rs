@@ -3208,7 +3208,9 @@ impl Display for TargetModelFormatVeryShort<'_> {
                 match tt {
                     Action => match self.0.resolved_available_action().ok() {
                         None => write!(f, "Action {}", self.0.command_id_label()),
-                        Some(a) => f.write_str(a.name().expect("should be available").to_str()),
+                        Some(a) => {
+                            f.write_str(a.name().unwrap_or_default().to_string_lossy().as_ref())
+                        }
                     },
                     AutomationModeOverride => {
                         write!(f, "{}: ", tt.short_name())?;
