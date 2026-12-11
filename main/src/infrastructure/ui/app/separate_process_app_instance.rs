@@ -1,7 +1,6 @@
 use crate::domain::InstanceId;
 use crate::infrastructure::plugin::BackboneShell;
-use crate::infrastructure::proto::{ProtoReceivers, Reply, Request, reply};
-use crate::infrastructure::ui::app::handlers::process_request;
+use crate::infrastructure::proto::Reply;
 use crate::infrastructure::ui::{AppCallback, AppInstance, AppPage, InstanceRef};
 use anyhow::{Context, bail};
 use reaper_high::Reaper;
@@ -12,10 +11,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 use swell_ui::Window;
 use tempfile::TempDir;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
-use tokio_util::codec::{FramedRead, FramedWrite};
 use tracing::info;
 use url::Url;
 
@@ -60,108 +57,120 @@ pub struct UdsTransport {
 
 impl UdsTransport {
     pub fn start(instance_id: InstanceId) -> anyhow::Result<Self> {
-        let socket_dir = tempfile::tempdir_in("/tmp")?;
-        let socket_path = socket_dir.path().join("ipc.sock");
-        // We need to create a std listener first because we are not yet running in a tokio runtime
-        let unix_listener = std::os::unix::net::UnixListener::bind(&socket_path)?;
-        unix_listener.set_nonblocking(true)?;
-        let (direct_msg_sender, direct_msg_receiver) = mpsc::channel::<Reply>(256);
-        let proto_hub = BackboneShell::get().proto_hub().clone();
-        let join_handle = BackboneShell::get().spawn_in_async_runtime(async move {
-            // Now that we are in a tokio runtime, we can convert the std listener to a tokio one
-            let unix_listener = tokio::net::UnixListener::from_std(unix_listener)?;
-            let (unix_stream, _addr) = unix_listener
-                .accept()
-                .await
-                .context("failed to accept socket")?;
-            let proto_receivers = proto_hub.senders().subscribe_to_all();
-            run_uds_connection(
-                unix_stream,
-                proto_receivers,
-                direct_msg_receiver,
-                instance_id,
-            )
-            .await?;
-            Ok::<(), anyhow::Error>(())
-        });
-        let transport = Self {
-            _socket_dir: socket_dir,
-            socket_path,
-            direct_msg_sender,
-            event_subscription_join_handle: join_handle,
-        };
-        Ok(transport)
-    }
-}
-
-async fn run_uds_connection(
-    socket: UnixStream,
-    event_receivers: ProtoReceivers,
-    mut direct_msg_receiver: mpsc::Receiver<Reply>,
-    instance_id: InstanceId,
-) -> anyhow::Result<()> {
-    use bytes::Bytes;
-    use futures::{SinkExt, StreamExt};
-    use prost::Message;
-    use tokio_util::codec::LengthDelimitedCodec;
-
-    // Get reader and writer for reading from and writing into socket
-    let (read_half, write_half) = socket.into_split();
-    let codec = LengthDelimitedCodec::builder()
-        .max_frame_length(64 * 1024 * 1024)
-        .new_codec();
-    let mut reader = FramedRead::new(read_half, codec.clone());
-    let mut writer = FramedWrite::new(write_half, codec);
-
-    // Keep processing incoming messages
-    let receive = async {
-        while let Some(result) = reader.next().await {
-            let request = Request::decode(result?)?;
-            if let Err(error) = process_request(request) {
-                tracing::error!(msg = "error while processing request", %error);
-            }
+        #[cfg(windows)]
+        {
+            let _ = instance_id;
+            bail!("UdsTransport not supported on Windows");
         }
-        Ok::<(), anyhow::Error>(())
-    };
+        #[cfg(unix)]
+        {
+            use crate::infrastructure::proto::{ProtoReceivers, Request, reply};
+            use crate::infrastructure::ui::app::handlers::process_request;
+            use tokio_util::codec::{FramedRead, FramedWrite};
 
-    // Keep sending outgoing messages
-    let mut events = event_receivers.get_stream_for_instance(instance_id);
-    let send = async {
-        loop {
-            let response = tokio::select! {
-                // Global events
-                result = events.next() => {
-                    match result {
-                        Some(Ok(event_reply)) => {
-                            Reply {
-                                value: Some(reply::Value::EventReply(event_reply)),
-                            }
-                        },
-                        Some(Err(error)) => {
-                            tracing::warn!("{error}");
-                            continue;
+            async fn run_uds_connection(
+                socket: tokio::net::UnixStream,
+                event_receivers: ProtoReceivers,
+                mut direct_msg_receiver: mpsc::Receiver<Reply>,
+                instance_id: InstanceId,
+            ) -> anyhow::Result<()> {
+                use bytes::Bytes;
+                use futures::{SinkExt, StreamExt};
+                use prost::Message;
+                use tokio_util::codec::LengthDelimitedCodec;
+
+                // Get reader and writer for reading from and writing into socket
+                let (read_half, write_half) = socket.into_split();
+                let codec = LengthDelimitedCodec::builder()
+                    .max_frame_length(64 * 1024 * 1024)
+                    .new_codec();
+                let mut reader = FramedRead::new(read_half, codec.clone());
+                let mut writer = FramedWrite::new(write_half, codec);
+
+                // Keep processing incoming messages
+                let receive = async {
+                    while let Some(result) = reader.next().await {
+                        let request = Request::decode(result?)?;
+                        if let Err(error) = process_request(request) {
+                            tracing::error!(msg = "error while processing request", %error);
                         }
-                        None => break,
                     }
-                }
-                // Direct messages
-                result = direct_msg_receiver.recv() => {
-                    match result {
-                        Some(reply) => reply,
-                        None => break,
+                    Ok::<(), anyhow::Error>(())
+                };
+
+                // Keep sending outgoing messages
+                let mut events = event_receivers.get_stream_for_instance(instance_id);
+                let send = async {
+                    loop {
+                        let response = tokio::select! {
+                            // Global events
+                            result = events.next() => {
+                                match result {
+                                    Some(Ok(event_reply)) => {
+                                        Reply {
+                                            value: Some(reply::Value::EventReply(event_reply)),
+                                        }
+                                    },
+                                    Some(Err(error)) => {
+                                        tracing::warn!("{error}");
+                                        continue;
+                                    }
+                                    None => break,
+                                }
+                            }
+                            // Direct messages
+                            result = direct_msg_receiver.recv() => {
+                                match result {
+                                    Some(reply) => reply,
+                                    None => break,
+                                }
+                            }
+                        };
+
+                        writer.send(Bytes::from(response.encode_to_vec())).await?;
                     }
+
+                    Ok::<(), anyhow::Error>(())
+                };
+                // Handle both directions concurrently
+                tokio::select! {
+                    result = receive => result,
+                    result = send => result,
                 }
+            }
+
+            let socket_dir = tempfile::tempdir_in("/tmp")?;
+            let socket_path = socket_dir.path().join("ipc.sock");
+            // We need to create a std listener first because we are not yet running in a tokio runtime
+            let unix_listener = std::os::unix::net::UnixListener::bind(&socket_path)?;
+            unix_listener.set_nonblocking(true)?;
+            let (direct_msg_sender, direct_msg_receiver) = mpsc::channel::<Reply>(256);
+            let proto_hub = BackboneShell::get().proto_hub().clone();
+            let join_handle = BackboneShell::get().spawn_in_async_runtime(async move {
+                // Now that we are in a tokio runtime, we can convert the std listener to a tokio one
+                let unix_listener = tokio::net::UnixListener::from_std(unix_listener)?;
+                let (unix_stream, _addr) = unix_listener
+                    .accept()
+                    .await
+                    .context("failed to accept socket")?;
+                let proto_receivers = proto_hub.senders().subscribe_to_all();
+                crate::infrastructure::ui::app::separate_process_app_instance::run_uds_connection(
+                    unix_stream,
+                    proto_receivers,
+                    direct_msg_receiver,
+                    instance_id,
+                )
+                .await?;
+                Ok::<(), anyhow::Error>(())
+            });
+            let transport = Self {
+                _socket_dir: socket_dir,
+                socket_path,
+                direct_msg_sender,
+                event_subscription_join_handle: join_handle,
             };
-
-            writer.send(Bytes::from(response.encode_to_vec())).await?;
+            Ok(transport)
         }
-
-        Ok::<(), anyhow::Error>(())
-    };
-    // Handle both directions concurrently
-    tokio::select! {
-        result = receive => result,
-        result = send => result,
     }
 }
 
