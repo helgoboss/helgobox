@@ -1,4 +1,8 @@
-* text=auto
+* text=auto eol=lf
 
 # REAPER projects always seem to use CRLF
 *.RPP text eol=crlf
+
+# Windows batch scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
