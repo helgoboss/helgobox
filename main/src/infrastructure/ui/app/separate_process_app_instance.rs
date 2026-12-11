@@ -154,7 +154,7 @@ impl UdsTransport {
                     .await
                     .context("failed to accept socket")?;
                 let proto_receivers = proto_hub.senders().subscribe_to_all();
-                crate::infrastructure::ui::app::separate_process_app_instance::run_uds_connection(
+                run_uds_connection(
                     unix_stream,
                     proto_receivers,
                     direct_msg_receiver,
