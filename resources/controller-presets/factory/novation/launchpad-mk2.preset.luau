@@ -1,4 +1,4 @@
---- name: Launchpad mk2 - Session mode (Experimental)
+--- name: Launchpad mk2 - Session mode
 --- realearn_version: 2.16.0-pre.8
 --- author: helgoboss
 --- device_manufacturer: Novation

@@ -1,4 +1,4 @@
---- name: Launchpad mk2 - Playtime (Experimental)
+--- name: Launchpad mk2 - Playtime
 --- realearn_version: 2.16.0-pre.8
 --- author: helgoboss
 --- device_manufacturer: Novation
